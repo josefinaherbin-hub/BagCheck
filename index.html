@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BagCheck — Control de Equipaje</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --surface: #13131a;
+    --surface2: #1c1c28;
+    --border: #2a2a3d;
+    --accent: #00e5a0;
+    --accent2: #007aff;
+    --danger: #ff3b5c;
+    --text: #f0f0f5;
+    --muted: #6b6b8a;
+    --green-bg: #001a0f;
+    --green-main: #00e57a;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: 'Syne', sans-serif; min-height: 100vh; overflow-x: hidden; }
+  body::before { content: ''; position: fixed; inset: 0; background-image: linear-gradient(var(--border) 1px, transparent 1px), linear-gradient(90deg, var(--border) 1px, transparent 1px); background-size: 48px 48px; opacity: 0.3; pointer-events: none; z-index: 0; }
+  .app { position: relative; z-index: 1; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 20px 32px; border-bottom: 1px solid var(--border); backdrop-filter: blur(10px); position: sticky; top: 0; background: rgba(10,10,15,0.85); z-index: 100; }
+  .logo { display: flex; align-items: center; gap: 10px; }
+  .logo-icon { width: 36px; height: 36px; background: var(--accent); border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 18px; }
+  .logo-text { font-size: 22px; font-weight: 800; letter-spacing: -0.5px; }
+  .logo-text span { color: var(--accent); }
+  .db-status { font-family: 'Space Mono', monospace; font-size: 11px; padding: 4px 10px; border-radius: 20px; letter-spacing: 1px; display: flex; align-items: center; gap: 6px; }
+  .db-status.ok { color: var(--green-main); border: 1px solid var(--green-main); background: rgba(0,229,122,0.08); }
+  .db-status.err { color: var(--danger); border: 1px solid var(--danger); background: rgba(255,59,92,0.08); }
+  .db-status.loading { color: var(--muted); border: 1px solid var(--border); }
+  .pulse { width:7px; height:7px; border-radius:50%; background: var(--green-main); animation: pulse 1.5s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:0.3;} }
+  .tabs { display: flex; padding: 32px 32px 0; gap: 8px; max-width: 900px; margin: 0 auto; }
+  .tab-btn { flex: 1; padding: 14px 24px; border-radius: 12px 12px 0 0; border: 1px solid var(--border); border-bottom: none; background: var(--surface); color: var(--muted); font-family: 'Syne', sans-serif; font-size: 15px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+  .tab-btn.active { background: var(--surface2); color: var(--text); border-color: var(--accent); border-bottom: 1px solid var(--surface2); }
+  .tab-btn:hover:not(.active) { color: var(--text); background: var(--surface2); }
+  .panel-wrap { max-width: 900px; margin: 0 auto; padding: 0 32px 48px; }
+  .panel { background: var(--surface2); border: 1px solid var(--border); border-radius: 0 0 16px 16px; padding: 36px; display: none; }
+  .panel.active { display: block; animation: fadeIn 0.25s ease; }
+  @keyframes fadeIn { from{opacity:0;transform:translateY(6px);} to{opacity:1;transform:translateY(0);} }
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 24px; }
+  .field { display: flex; flex-direction: column; gap: 8px; }
+  .field.full { grid-column: 1 / -1; }
+  label { font-family: 'Space Mono', monospace; font-size: 11px; color: var(--accent); letter-spacing: 2px; text-transform: uppercase; }
+  input, select { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; color: var(--text); font-family: 'Syne', sans-serif; font-size: 15px; padding: 12px 16px; outline: none; transition: border-color 0.2s; width: 100%; }
+  input:focus, select:focus { border-color: var(--accent); }
+  select option { background: var(--surface); }
+  .btn-primary { background: var(--accent); color: #000; border: none; border-radius: 12px; padding: 16px 32px; font-family: 'Syne', sans-serif; font-size: 16px; font-weight: 700; cursor: pointer; transition: all 0.2s; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,229,160,0.25); }
+  .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+  .qr-result { display: none; margin-top: 32px; background: var(--surface); border: 1px solid var(--accent); border-radius: 16px; padding: 32px; flex-direction: column; align-items: center; gap: 20px; }
+  .qr-result.show { display: flex; animation: fadeIn 0.3s ease; }
+  .qr-code-wrap { background: #fff; padding: 16px; border-radius: 12px; }
+  .ticket-info { text-align: center; }
+  .ticket-id { font-family: 'Space Mono', monospace; font-size: 28px; color: var(--accent); font-weight: 700; letter-spacing: 4px; }
+  .ticket-detail { font-size: 14px; color: var(--muted); margin-top: 6px; }
+  .print-btn { background: transparent; border: 1px solid var(--accent); color: var(--accent); border-radius: 10px; padding: 10px 24px; font-family: 'Syne', sans-serif; font-size: 14px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+  .print-btn:hover { background: rgba(0,229,160,0.1); }
+  .scan-wrap { display: flex; gap: 32px; align-items: flex-start; }
+  .scan-input-side { flex: 1; }
+  .scan-result-side { flex: 1; }
+  .scan-title { font-size: 13px; font-family: 'Space Mono', monospace; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; margin-bottom: 20px; }
+  .code-input-wrap { display: flex; gap: 12px; margin-bottom: 20px; }
+  .code-input { flex: 1; font-family: 'Space Mono', monospace !important; font-size: 20px !important; letter-spacing: 4px; text-align: center; text-transform: uppercase; }
+  .btn-scan { background: var(--accent2); color: #fff; border: none; border-radius: 12px; padding: 12px 24px; font-family: 'Syne', sans-serif; font-size: 15px; font-weight: 700; cursor: pointer; transition: all 0.2s; white-space: nowrap; }
+  .btn-scan:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(0,122,255,0.3); }
+  .btn-scan:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+  .result-screen { border-radius: 16px; padding: 36px 28px; text-align: center; display: none; }
+  .result-screen.show { display: block; animation: scaleIn 0.35s cubic-bezier(0.34,1.56,0.64,1); }
+  @keyframes scaleIn { from{opacity:0;transform:scale(0.85);} to{opacity:1;transform:scale(1);} }
+  .result-screen.success { background: var(--green-bg); border: 2px solid var(--green-main); }
+  .result-screen.error { background: rgba(255,59,92,0.08); border: 2px solid var(--danger); }
+  .result-icon { font-size: 64px; margin-bottom: 16px; }
+  .result-title { font-size: 28px; font-weight: 800; letter-spacing: -0.5px; margin-bottom: 8px; }
+  .result-screen.success .result-title { color: var(--green-main); }
+  .result-screen.error .result-title { color: var(--danger); }
+  .result-sub { font-size: 14px; color: var(--muted); line-height: 1.6; }
+  .result-detail-card { margin-top: 20px; background: rgba(0,229,122,0.06); border: 1px solid rgba(0,229,122,0.2); border-radius: 12px; padding: 16px 20px; text-align: left; }
+  .detail-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.05); font-size: 13px; }
+  .detail-row:last-child { border-bottom: none; }
+  .detail-key { color: var(--muted); font-family: 'Space Mono', monospace; font-size: 11px; }
+  .detail-val { color: var(--text); font-weight: 600; }
+  .inventory-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+  .inv-title { font-size: 20px; font-weight: 800; }
+  .inv-count { font-family: 'Space Mono', monospace; font-size: 13px; color: var(--accent); background: rgba(0,229,160,0.1); border: 1px solid rgba(0,229,160,0.3); padding: 6px 14px; border-radius: 20px; }
+  .inv-empty { text-align: center; color: var(--muted); padding: 48px; font-size: 14px; border: 1px dashed var(--border); border-radius: 12px; }
+  .inv-table { width: 100%; border-collapse: collapse; }
+  .inv-table th { font-family: 'Space Mono', monospace; font-size: 10px; letter-spacing: 2px; color: var(--muted); text-transform: uppercase; text-align: left; padding: 0 12px 12px; border-bottom: 1px solid var(--border); }
+  .inv-table td { padding: 14px 12px; font-size: 13px; border-bottom: 1px solid rgba(255,255,255,0.04); vertical-align: middle; }
+  .status-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 20px; font-size: 11px; font-weight: 600; font-family: 'Space Mono', monospace; }
+  .status-chip.stored { background: rgba(0,122,255,0.15); color: var(--accent2); border: 1px solid rgba(0,122,255,0.3); }
+  .status-chip.retrieved { background: rgba(0,229,122,0.1); color: var(--green-main); border: 1px solid rgba(0,229,122,0.25); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; }
+  .dot.blue { background: var(--accent2); }
+  .dot.green { background: var(--green-main); }
+  .mono { font-family: 'Space Mono', monospace; color: var(--accent); font-size: 12px; }
+  .toast { position: fixed; bottom: 24px; right: 24px; background: var(--surface2); border: 1px solid var(--border); border-radius: 12px; padding: 14px 20px; font-size: 14px; z-index: 999; display: none; animation: fadeIn 0.3s ease; max-width: 300px; }
+  .toast.show { display: block; }
+  .toast.success-toast { border-color: var(--green-main); color: var(--green-main); }
+  .toast.error-toast { border-color: var(--danger); color: var(--danger); }
+  .spinner { width: 18px; height: 18px; border: 2px solid rgba(0,0,0,0.3); border-top-color: #000; border-radius: 50%; animation: spin 0.7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .refresh-btn { background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 8px; padding: 6px 12px; font-size: 12px; cursor: pointer; font-family: 'Space Mono', monospace; transition: all 0.2s; }
+  .refresh-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .alert-banner { background: rgba(255,59,92,0.1); border: 1px solid var(--danger); border-radius: 12px; padding: 16px 20px; margin-bottom: 24px; font-size: 14px; color: #ffb3bf; line-height: 1.6; display: none; }
+  .alert-banner.show { display: block; }
+  @media (max-width: 640px) {
+    header { padding: 16px 20px; }
+    .tabs, .panel-wrap { padding-left: 16px; padding-right: 16px; }
+    .panel { padding: 24px 20px; }
+    .form-grid { grid-template-columns: 1fr; }
+    .scan-wrap { flex-direction: column; }
+    .tab-btn { font-size: 12px; padding: 12px 6px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+  <div class="logo">
+    <div class="logo-icon">🧳</div>
+    <div class="logo-text">Bag<span>Check</span></div>
+  </div>
+  <div class="db-status loading" id="db-status">⏳ Conectando...</div>
+</header>
+<div class="tabs">
+  <button class="tab-btn active" onclick="switchTab('registro', this)">📦 Registrar</button>
+  <button class="tab-btn" onclick="switchTab('retiro', this)">✅ Retirar</button>
+  <button class="tab-btn" onclick="switchTab('inventario', this)">📋 Inventario</button>
+</div>
+<div class="panel-wrap">
+  <div class="panel active" id="panel-registro">
+    <div class="alert-banner" id="alert-tabla"></div>
+    <div class="form-grid">
+      <div class="field"><label>Nombre del titular</label><input type="text" id="nombre" placeholder="Ej: Juan García"></div>
+      <div class="field"><label>Teléfono / Contacto</label><input type="text" id="telefono" placeholder="Ej: +54 11 1234-5678"></div>
+      <div class="field"><label>Tipo de equipaje</label><select id="tipo"><option value="Valija grande">🧳 Valija grande</option><option value="Valija mediana">🧳 Valija mediana</option><option value="Mochila">🎒 Mochila</option><option value="Bolso de mano">👜 Bolso de mano</option><option value="Caja">📦 Caja / Paquete</option><option value="Otro">❓ Otro</option></select></div>
+      <div class="field"><label>Cantidad de bultos</label><input type="number" id="cantidad" value="1" min="1" max="20"></div>
+      <div class="field full"><label>Descripción / Observaciones</label><input type="text" id="descripcion" placeholder="Color, marca, señas particulares..."></div>
+    </div>
+    <button class="btn-primary" id="btn-registrar" onclick="registrarEquipaje()">🏷️ Generar QR de Depósito</button>
+    <div class="qr-result" id="qr-result">
+      <div class="qr-code-wrap"><div id="qr-code-img"></div></div>
+      <div class="ticket-info">
+        <div class="ticket-id" id="ticket-id-display">—</div>
+        <div class="ticket-detail" id="ticket-detail-display">—</div>
+      </div>
+      <button class="print-btn" onclick="window.print()">🖨️ Imprimir ticket</button>
+    </div>
+  </div>
+  <div class="panel" id="panel-retiro">
+    <div class="scan-wrap">
+      <div class="scan-input-side">
+        <div class="scan-title">Ingresar código QR</div>
+        <div class="code-input-wrap">
+          <input type="text" id="scan-code" class="code-input" placeholder="BC-000001" maxlength="12" oninput="this.value=this.value.toUpperCase()">
+          <button class="btn-scan" id="btn-scan" onclick="escanearCodigo()">Verificar →</button>
+        </div>
+        <p style="font-size:13px;color:var(--muted);line-height:1.6;">Ingresá el código del ticket para verificar en la base de datos.</p>
+      </div>
+      <div class="scan-result-side">
+        <div class="result-screen success" id="result-ok">
+          <div class="result-icon">✅</div>
+          <div class="result-title">¡AUTORIZADO!</div>
+          <div class="result-sub">Identidad verificada. Podés entregar el equipaje.</div>
+          <div class="result-detail-card" id="result-detail-ok"></div>
+        </div>
+        <div class="result-screen error" id="result-err">
+          <div class="result-icon">❌</div>
+          <div class="result-title">NO VÁLIDO</div>
+          <div class="result-sub" id="result-err-msg">Código no encontrado.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="panel" id="panel-inventario">
+    <div class="inventory-header">
+      <div class="inv-title">Equipaje en depósito</div>
+      <div style="display:flex;gap:10px;align-items:center;">
+        <div class="inv-count" id="inv-count">— items</div>
+        <button class="refresh-btn" onclick="renderInventario()">↺ Actualizar</button>
+      </div>
+    </div>
+    <div id="inventario-body"><div class="inv-empty">Cargando...</div></div>
+  </div>
+</div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+const SUPABASE_URL = 'https://zpcfceejwyxjcmassynh.supabase.co';
+const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpwY2ZjZWVqd3l4amNtYXNzeW5oIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc0MDA4NjgsImV4cCI6MjA5Mjk3Njg2OH0.cUudRksInf1tci6OFTvhUCZYLNBZD1ISh8FTap16-CI';
+const H = {'Content-Type':'application/json','apikey':SUPABASE_KEY,'Authorization':`Bearer ${SUPABASE_KEY}`,'Prefer':'return=representation'};
+let dbReady = false;
+async function dbGet(id){const r=await fetch(`${SUPABASE_URL}/rest/v1/equipaje?id=eq.${encodeURIComponent(id)}`,{headers:H});if(!r.ok)return null;const d=await r.json();return d[0]||null;}
+async function dbInsert(row){const r=await fetch(`${SUPABASE_URL}/rest/v1/equipaje`,{method:'POST',headers:H,body:JSON.stringify(row)});return r.ok;}
+async function dbUpdate(id,fields){const r=await fetch(`${SUPABASE_URL}/rest/v1/equipaje?id=eq.${encodeURIComponent(id)}`,{method:'PATCH',headers:H,body:JSON.stringify(fields)});return r.ok;}
+async function dbAll(){const r=await fetch(`${SUPABASE_URL}/rest/v1/equipaje?order=fecha_ingreso.desc`,{headers:H});if(!r.ok)throw new Error('fail');return await r.json();}
+async function getNextId(){const r=await fetch(`${SUPABASE_URL}/rest/v1/equipaje?select=id&order=fecha_ingreso.desc&limit=100`,{headers:H});if(!r.ok)return 'BC-000001';const data=await r.json();if(!data.length)return 'BC-000001';let max=0;data.forEach(row=>{const n=parseInt((row.id||'').replace('BC-',''))||0;if(n>max)max=n;});return 'BC-'+String(max+1).padStart(6,'0');}
+async function init(){try{const r=await fetch(`${SUPABASE_URL}/rest/v1/equipaje?limit=1`,{headers:H});if(r.ok){dbReady=true;setStatus('ok');}else{setStatus('err');}}catch(e){setStatus('err');}}
+function setStatus(s){const el=document.getElementById('db-status');if(s==='ok'){el.className='db-status ok';el.innerHTML='<span class="pulse"></span> BD CONECTADA';}else{el.className='db-status err';el.innerHTML='⚠️ SIN CONEXIÓN';}}
+function switchTab(tab,btn){document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));btn.classList.add('active');document.getElementById('panel-'+tab).classList.add('active');if(tab==='inventario')renderInventario();}
+async function registrarEquipaje(){const nombre=document.getElementById('nombre').value.trim();const telefono=document.getElementById('telefono').value.trim();const tipo=document.getElementById('tipo').value;const cantidad=parseInt(document.getElementById('cantidad').value);const descripcion=document.getElementById('descripcion').value.trim();if(!nombre){showToast('Ingresá el nombre del titular','error');return;}if(!dbReady){showToast('Base de datos no conectada','error');return;}const btn=document.getElementById('btn-registrar');btn.disabled=true;btn.innerHTML='<div class="spinner"></div> Guardando...';try{const id=await getNextId();const ahora=new Date().toLocaleString('es-AR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});const ok=await dbInsert({id,nombre,telefono,tipo,cantidad,descripcion,fecha_ingreso:ahora,estado:'stored'});if(!ok)throw new Error('fail');document.getElementById('qr-code-img').innerHTML='';new QRCode(document.getElementById('qr-code-img'),{text:id,width:180,height:180,colorDark:'#000',colorLight:'#fff',correctLevel:QRCode.CorrectLevel.H});document.getElementById('ticket-id-display').textContent=id;document.getElementById('ticket-detail-display').textContent=`${nombre} · ${tipo} (${cantidad} bulto${cantidad>1?'s':''}) · ${ahora}`;document.getElementById('qr-result').classList.add('show');showToast('✅ Guardado en base de datos','success');document.getElementById('nombre').value='';document.getElementById('telefono').value='';document.getElementById('descripcion').value='';document.getElementById('cantidad').value='1';}catch(e){showToast('Error al guardar. Revisá la conexión.','error');}btn.disabled=false;btn.innerHTML='🏷️ Generar QR de Depósito';}
+async function escanearCodigo(){const code=document.getElementById('scan-code').value.trim().toUpperCase();const okEl=document.getElementById('result-ok');const errEl=document.getElementById('result-err');okEl.classList.remove('show');errEl.classList.remove('show');if(!code){showToast('Ingresá un código','error');return;}const btn=document.getElementById('btn-scan');btn.disabled=true;btn.textContent='...';try{const item=await dbGet(code);if(!item){document.getElementById('result-err-msg').textContent=`El código "${code}" no existe en el sistema.`;errEl.classList.add('show');}else if(item.estado==='retrieved'){document.getElementById('result-err-msg').textContent='Este equipaje ya fue retirado anteriormente.';errEl.classList.add('show');}else{const ahora=new Date().toLocaleString('es-AR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});await dbUpdate(code,{estado:'retrieved'});document.getElementById('result-detail-ok').innerHTML=`<div class="detail-row"><span class="detail-key">CÓDIGO</span><span class="detail-val mono">${item.id}</span></div><div class="detail-row"><span class="detail-key">TITULAR</span><span class="detail-val">${item.nombre}</span></div><div class="detail-row"><span class="detail-key">EQUIPAJE</span><span class="detail-val">${item.tipo} · ${item.cantidad} bulto${item.cantidad>1?'s':''}</span></div>${item.descripcion?`<div class="detail-row"><span class="detail-key">DESCRIPCIÓN</span><span class="detail-val">${item.descripcion}</span></div>`:''}<div class="detail-row"><span class="detail-key">INGRESÓ</span><span class="detail-val">${item.fecha_ingreso}</span></div><div class="detail-row"><span class="detail-key">RETIRO</span><span class="detail-val">${ahora}</span></div>`;okEl.classList.add('show');showToast('✅ Retiro registrado','success');}}catch(e){showToast('Error al verificar.','error');}btn.disabled=false;btn.textContent='Verificar →';}
+document.getElementById('scan-code').addEventListener('keydown',e=>{if(e.key==='Enter')escanearCodigo();});
+async function renderInventario(){document.getElementById('inventario-body').innerHTML='<div class="inv-empty">Cargando...</div>';try{const items=await dbAll();const stored=items.filter(i=>i.estado==='stored').length;document.getElementById('inv-count').textContent=`${stored} en depósito · ${items.length-stored} retirado${items.length-stored!==1?'s':''}`;if(!items.length){document.getElementById('inventario-body').innerHTML='<div class="inv-empty">📭 No hay equipaje registrado aún.</div>';return;}const rows=items.map(i=>`<tr><td class="mono">${i.id}</td><td>${i.nombre}</td><td>${i.tipo}</td><td style="text-align:center">${i.cantidad}</td><td style="font-size:12px;color:var(--muted)">${i.fecha_ingreso}</td><td><span class="status-chip ${i.estado}"><span class="dot ${i.estado==='stored'?'blue':'green'}"></span>${i.estado==='stored'?'En depósito':'Retirado'}</span></td></tr>`).join('');document.getElementById('inventario-body').innerHTML=`<table class="inv-table"><thead><tr><th>CÓDIGO</th><th>TITULAR</th><th>TIPO</th><th>BULTOS</th><th>INGRESO</th><th>ESTADO</th></tr></thead><tbody>${rows}</tbody></table>`;}catch(e){document.getElementById('inventario-body').innerHTML='<div class="inv-empty">⚠️ Error al cargar.</div>';}}
+let toastTimer;
+function showToast(msg,type='success'){const t=document.getElementById('toast');t.textContent=msg;t.className=`toast show ${type==='success'?'success-toast':'error-toast'}`;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),3500);}
+init();
+</script>
+</body>
+</html>
